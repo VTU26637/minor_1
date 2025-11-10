@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Indoor Plant Watering System</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f8f3;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background: #2d9b59;
+      color: white;
+      padding: 15px;
+      text-align: center;
+      font-size: 1.5em;
+      letter-spacing: 1px;
+    }
+    .container {
+      width: 90%;
+      margin: 20px auto;
+      background: white;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      padding: 20px;
+    }
+    h2 {
+      color: #2d9b59;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: center;
+    }
+    th {
+      background-color: #e0f2e9;
+      color: #2d9b59;
+    }
+    tr:nth-child(even) {
+      background-color: #f9f9f9;
+    }
+    .alert {
+      background: #ffefef;
+      color: #c0392b;
+      padding: 10px;
+      margin: 15px 0;
+      border-radius: 5px;
+      text-align: center;
+      display: none;
+    }
+    .footer {
+      text-align: center;
+      color: #555;
+      margin-top: 10px;
+      font-size: 0.9em;
+    }
+    .chart-container {
+      width: 100%;
+      height: 300px;
+      margin-top: 20px;
+    }
+    button {
+      background: #2d9b59;
+      color: white;
+      border: none;
+      padding: 10px 15px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      margin: 5px;
+    }
+    button:hover {
+      background: #248f4f;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .status {
+      font-weight: bold;
+      color: #2d9b59;
+    }
+    .rain-status {
+      color: #0077b6;
+    }
+  </style>
+</head>
+<body>
+  <header>🌱 Smart Indoor Plant Watering & Fertilizer System (AI Controlled)</header>
+
+  <div class="container">
+    <div class="status-bar">
+      <div class="status" id="pumpStatus">Pump Status: OFF</div>
+      <div class="status rain-status" id="rainStatus">Rain: ☀️ No Rain</div>
+      <div class="status" id="systemStatus">System Status: Normal</div>
+      <div>
+        <button id="stopPumpBtn">🛑 Stop Pump</button>
+        <button id="startPumpBtn" style="display:none;">✅ Enable Pump</button>
+      </div>
+    </div>
+
+    <h2>Live Sensor Readings</h2>
+    <div class="alert" id="alertBox">System Alert: —</div>
+
+    <table id="sensorTable">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Soil Moisture (%)</th>
+          <th>Temperature (°C)</th>
+          <th>Humidity (%)</th>
+          <th>Light (Lux)</th>
+          <th>Rain (Yes/No)</th>
+          <th>Water Pump</th>
+          <th>Fertilizer (%)</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="chart-container">
+      <canvas id="moistureChart"></canvas>
+    </div>
+
+    <div class="footer">
+      <p><strong>Thresholds:</strong> Soil Moisture &lt; 40% → Needs Watering | Fertilizer &lt; 60% → Add Fertilizer | Temperature &gt; 30°C → High Temp Alert</p>
+      <button onclick="generate24HourData()">Generate 24-Hour Dataset</button>
+    </div>
+  </div>
+
+  <script>
+    const tableBody = document.querySelector("#sensorTable tbody");
+    const alertBox = document.getElementById("alertBox");
+    const pumpStatus = document.getElementById("pumpStatus");
+    const systemStatus = document.getElementById("systemStatus");
+    const rainStatus = document.getElementById("rainStatus");
+    const stopPumpBtn = document.getElementById("stopPumpBtn");
+    const startPumpBtn = document.getElementById("startPumpBtn");
+
+    const ctx = document.getElementById("moistureChart").getContext("2d");
+    const timeData = [], soilData = [];
+    let chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: timeData, datasets: [{ label: 'Soil Moisture (%)', borderColor: '#2d9b59', data: soilData, fill: false, tension: 0.3 }] },
+      options: { scales: { y: { beginAtZero: true, max: 100 } } }
+    });
+
+    let pumpOn = false, manualStop = false, rainDays = 0, fertilizerLevel = 75;
+
+    function getTime() {
+      const now = new Date();
+      return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function generateSensorData() {
+      const data = {
+        time: getTime(),
+        soil: Math.floor(Math.random() * 60) + 30,
+        temp: Math.floor(Math.random() * 10) + 22,
+        hum: Math.floor(Math.random() * 20) + 50,
+        lux: Math.floor(Math.random() * 300) + 100,
+        fert: fertilizerLevel,
+        rain: Math.random() < 0.2
+      };
+
+      let action = "No Action", alertMsg = "";
+
+      // Rain logic
+      if (data.rain) {
+        rainDays++;
+        rainStatus.textContent = "Rain: 🌧️ Raining";
+      } else {
+        rainStatus.textContent = "Rain: ☀️ No Rain";
+      }
+
+      // Continuous rain disables system
+      if (rainDays >= 2) {
+        alertMsg = "⚠️ Continuous rain detected. Watering disabled.";
+        systemStatus.textContent = "System Status: Rain Detected (Disabled)";
+        stopPump(true);
+      }
+
+      // Watering logic
+      if (!manualStop && !data.rain && data.soil < 40 && !pumpOn) {
+        startWatering();
+        action = "💧 Watering Started";
+        alertMsg = "Low Moisture Detected. Water Pump Activated!";
+        setTimeout(() => {
+          stopWatering();
+          const stopRow = `
+            <tr>
+              <td>${getTime()}</td>
+              <td>${data.soil + 10}</td>
+              <td>${data.temp}</td>
+              <td>${data.hum}</td>
+              <td>${data.lux}</td>
+              <td>${data.rain ? "Yes" : "No"}</td>
+              <td style="color:gray;font-weight:bold">OFF</td>
+              <td>${data.fert.toFixed(1)}</td>
+              <td>✅ Watering Stopped</td>
+            </tr>`;
+          tableBody.insertAdjacentHTML("afterbegin", stopRow);
+        }, 6000);
+      }
+
+      fertilizerLevel = Math.max(60, fertilizerLevel - 0.5);
+
+      alertBox.style.display = alertMsg ? "block" : "none";
+      alertBox.textContent = alertMsg;
+
+      const row = `
+        <tr>
+          <td>${data.time}</td>
+          <td>${data.soil}</td>
+          <td>${data.temp}</td>
+          <td>${data.hum}</td>
+          <td>${data.lux}</td>
+          <td>${data.rain ? "Yes" : "No"}</td>
+          <td style="color:${pumpOn ? 'green' : 'gray'};font-weight:bold">${pumpOn ? 'ON' : 'OFF'}</td>
+          <td>${data.fert.toFixed(1)}</td>
+          <td>${action}</td>
+        </tr>`;
+      tableBody.insertAdjacentHTML("afterbegin", row);
+
+      if (timeData.length > 12) { timeData.shift(); soilData.shift(); }
+      timeData.push(data.time); soilData.push(data.soil);
+      chart.update();
+    }
+
+    function startWatering() {
+      if (manualStop) return;
+      pumpOn = true;
+      pumpStatus.textContent = "Pump Status: ON 💧";
+      systemStatus.textContent = "System Status: Watering in progress...";
+    }
+
+    function stopWatering() {
+      pumpOn = false;
+      pumpStatus.textContent = "Pump Status: OFF";
+      systemStatus.textContent = "System Status: Normal";
+    }
+
+    function stopPump(rain = false) {
+      manualStop = true;
+      pumpOn = false;
+      stopPumpBtn.style.display = "none";
+      startPumpBtn.style.display = "inline-block";
+      pumpStatus.textContent = rain ? "Pump Status: OFF (Disabled due to rain)" : "Pump Status: OFF (Manually Stopped)";
+    }
+
+    startPumpBtn.addEventListener("click", () => {
+      manualStop = false;
+      rainDays = 0;
+      startPumpBtn.style.display = "none";
+      stopPumpBtn.style.display = "inline-block";
+      pumpStatus.textContent = "Pump Status: OFF (Ready)";
+      systemStatus.textContent = "System Status: Normal";
+    });
+
+    function generate24HourData() {
+      tableBody.innerHTML = "";
+      for (let i = 0; i < 24; i++) {
+        const hour = (i % 12) + 1;
+        const ampm = i < 12 ? "AM" : "PM";
+        const soil = Math.floor(Math.random() * 60) + 30;
+        const row = `
+          <tr>
+            <td>${hour}:00 ${ampm}</td>
+            <td>${soil}</td>
+            <td>${Math.floor(Math.random() * 10) + 22}</td>
+            <td>${Math.floor(Math.random() * 20) + 50}</td>
+            <td>${Math.floor(Math.random() * 300) + 100}</td>
+            <td>${Math.random() < 0.2 ? 'Yes' : 'No'}</td>
+            <td>${soil < 40 ? 'ON' : 'OFF'}</td>
+            <td>${Math.floor(Math.random() * 40) + 60}</td>
+            <td>${soil < 40 ? 'Watered' : 'No Action'}</td>
+          </tr>`;
+        tableBody.insertAdjacentHTML("beforeend", row);
+      }
+      alert("✅ 24-hour dataset generated successfully!");
+    }
+
+    setInterval(generateSensorData, 5000);
+  </script>
+</body>
+</html>
